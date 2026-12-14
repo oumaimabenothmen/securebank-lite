@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Installer Node.js 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 20
           cache: npm
@@ -34,10 +34,33 @@ jobs:
     needs: build-test
     steps:
       - name: Récupérer le code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Construire l'image
         run: docker build -t securebank-lite:${{ github.sha }} .
 
       - name: Afficher la taille de l'image
         run: docker images securebank-lite
+
+  # Job 3 : détection de secrets
+  gitleaks:
+    name: Secrets (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code (avec tout l'historique)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Scanner les secrets
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
+            detect --source /repo --config /repo/.gitleaks.toml -v \
+            --report-format json --report-path /repo/gitleaks-report.json
+
+      - name: Sauvegarder le rapport
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: rapport-gitleaks
+          path: gitleaks-report.json

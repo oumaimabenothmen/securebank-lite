@@ -1,0 +1,29 @@
+title = "SecureBank Lite - règles Gitleaks"
+
+# Garder toutes les règles par défaut (AWS, GitHub, Stripe...)
+[extend]
+useDefault = true
+
+# Mot de passe entre guillemets : password: 'xxxx'
+[[rules]]
+id = "hardcoded-password"
+description = "Mot de passe écrit en dur dans le code"
+regex = '''(?i)(?:password|passwd|pwd)\s*[:=]\s*['"]([^'"\s]{8,})['"]'''
+secretGroup = 1
+keywords = ["password", "passwd", "pwd"]
+
+# Variable d'environnement : POSTGRES_PASSWORD: xxxx
+[[rules]]
+id = "hardcoded-env-password"
+description = "Mot de passe en dur dans une variable d'environnement"
+regex = '''[A-Z_]*PASSWORD[A-Z_]*\s*[:=]\s*([^\s'"]{8,})'''
+secretGroup = 1
+keywords = ["PASSWORD"]
+
+# Clé de signature JWT : JWT_SECRET = 'xxxx'
+[[rules]]
+id = "hardcoded-jwt-secret"
+description = "Clé de signature JWT écrite en dur"
+regex = '''(?i)(?:jwt[_-]?secret|secret[_-]?key)\s*[:=]\s*['"]([^'"]{8,})['"]'''
+secretGroup = 1
+keywords = ["jwt", "secret"]
