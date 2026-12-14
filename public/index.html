@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SecureBank Lite — Connexion</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="login-page">
+    <!-- Colonne gauche : présentation -->
+    <section class="login-hero">
+      <div class="logo">
+        <div class="logo-mark">SB</div>
+        <div>SecureBank Lite<small>Banque en ligne</small></div>
+      </div>
+
+      <div style="position:relative;z-index:1">
+        <h1>Votre banque, simple et accessible partout.</h1>
+        <p>Consultez vos comptes, effectuez vos virements et suivez vos opérations en temps réel.</p>
+        <ul class="hero-features">
+          <li>Consultation du solde en temps réel</li>
+          <li>Virements entre comptes instantanés</li>
+          <li>Historique détaillé des opérations</li>
+        </ul>
+      </div>
+
+      <div class="hero-foot">© 2026 SecureBank Lite — Projet pédagogique DevSecOps</div>
+    </section>
+
+    <!-- Colonne droite : formulaire -->
+    <section class="login-panel">
+      <div class="login-card">
+        <h2>Connexion</h2>
+        <p class="sub">Accédez à votre espace client</p>
+
+        <div id="alert" class="alert alert-error"></div>
+
+        <form id="login-form">
+          <div class="field">
+            <label for="username">Identifiant</label>
+            <input class="input" id="username" name="username" placeholder="Votre identifiant" autocomplete="username" required>
+          </div>
+          <div class="field">
+            <label for="password">Mot de passe</label>
+            <input class="input" id="password" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required>
+          </div>
+          <button class="btn btn-primary btn-block" type="submit">Se connecter</button>
+        </form>
+
+        <div class="demo-hint">
+          <strong>Comptes de démonstration :</strong> oumaima / oumaima2026 — sami / sami2026
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/js/login.js"></script>
+</body>
+</html>

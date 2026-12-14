@@ -1,0 +1,13 @@
+# Étape 1 : seulement la base de données.
+# Le service "app" sera ajouté à l'étape 2 (Dockerfile).
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: bankadmin
+      POSTGRES_PASSWORD: SuperSecretBank2026!
+      POSTGRES_DB: securebank
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql

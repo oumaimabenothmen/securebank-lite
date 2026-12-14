@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SecureBank Lite — Mon espace</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">
+      <div class="logo-mark">SB</div>
+      <div>SecureBank Lite</div>
+    </div>
+    <div class="topbar-right">
+      <div class="user-chip">
+        <div class="avatar" id="avatar">?</div>
+        <span id="username">—</span>
+      </div>
+      <button class="btn btn-ghost" id="logout">Déconnexion</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <h1 class="page-title" id="greeting">Bonjour</h1>
+    <p class="page-sub">Voici un aperçu de vos comptes.</p>
+
+    <div class="grid">
+      <!-- Colonne gauche -->
+      <div class="stack">
+        <div class="card balance-card">
+          <div class="balance-label">Solde disponible — Compte courant</div>
+          <div class="balance-amount"><b id="balance">—</b><span>TND</span></div>
+          <div class="iban" id="iban">—</div>
+          <div class="balance-meta">
+            <span>N° de compte : <b id="account-id">—</b></span>
+            <span>Mis à jour à l'instant</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Dernières opérations</h3>
+          <table>
+            <thead>
+              <tr><th>Date</th><th>De</th><th>Vers</th><th style="text-align:right">Montant</th></tr>
+            </thead>
+            <tbody id="transactions">
+              <tr><td colspan="4" class="empty">Aucune opération</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Colonne droite -->
+      <div class="stack">
+        <div class="card">
+          <h3>Nouveau virement</h3>
+          <div id="transfer-alert" class="alert"></div>
+          <form id="transfer-form">
+            <div class="field">
+              <label for="to">Compte bénéficiaire (N°)</label>
+              <input class="input" id="to" type="number" placeholder="Ex. 3" required>
+            </div>
+            <div class="field">
+              <label for="amount">Montant (TND)</label>
+              <input class="input" id="amount" type="number" step="0.01" placeholder="Ex. 150.00" required>
+            </div>
+            <button class="btn btn-primary btn-block" type="submit">Valider le virement</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>Rechercher une opération</h3>
+          <form class="search-bar" method="GET" action="/search">
+            <input class="input" name="q" placeholder="Libellé, montant…">
+            <button class="btn btn-primary" type="submit">Rechercher</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/js/dashboard.js"></script>
+</body>
+</html>
