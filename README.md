@@ -15,11 +15,12 @@ POSTGRES_USER=bankadmin
 POSTGRES_DB=securebank
 POSTGRES_PASSWORD=$(openssl rand -hex 16)
 JWT_SECRET=$(openssl rand -hex 32)
+SITE_ADDRESS=192.168.138.164
 EOF
 
-# 2. Démarrer
+# 2. Démarrer (Caddy sert l'appli en HTTPS, HTTP est redirigé vers HTTPS)
 docker compose up -d --build
-# http://localhost:3000  —  comptes de démo : oumaima / oumaima2026, sami / sami2026
+# https://192.168.138.164  —  comptes de démo : oumaima / oumaima2026, sami / sami2026
 ```
 
 ## Chaîne CI/CD (GitHub Actions)
@@ -31,7 +32,7 @@ docker compose up -d --build
 | Secrets | Gitleaks | Secrets dans le code et l'historique |
 | SAST | Semgrep | Failles dans le code source |
 | SCA & Image | Trivy | Dépendances, Dockerfile, image |
-| DAST | OWASP ZAP | Attaque de l'appli en marche |
+| DAST | OWASP ZAP | Attaque de l'appli en marche (pages web + API OpenAPI authentifiée, en HTTPS) |
 | Publication | GHCR | Uniquement si **tous** les jobs sont verts (quality gate) |
 
 ## Failles de la v1 et corrections de la v2
@@ -49,3 +50,5 @@ docker compose up -d --build
 | 9 | Dépendances vulnérables | Trivy, Dependabot | express 5, jsonwebtoken 9, lodash supprimé |
 | 10 | En-têtes de sécurité absents | ZAP | Helmet (CSP, X-Frame-Options...) |
 | 11 | Image lourde, root | Trivy | `node:24-alpine`, multi-stage, `USER node`, `HEALTHCHECK` |
+| 12 | Pas de limite de tentatives de connexion | Revue | Anti brute force : 5 échecs / 15 min → 429 |
+| 13 | Trafic en clair (HTTP) | Revue | Reverse proxy Caddy : HTTPS, redirection 80 → 443, HSTS |

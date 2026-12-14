@@ -161,7 +161,7 @@ jobs:
           name: rapport-trivy
           path: trivy-image.sarif
 
-  # Job 6 : test dynamique de l'appli en marche (DAST)
+  # Job 6 : test dynamique de l'appli en marche (DAST), en HTTPS
   zap:
     name: DAST (OWASP ZAP)
     runs-on: ubuntu-latest
@@ -176,25 +176,46 @@ jobs:
             echo "POSTGRES_DB=securebank"
             echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
             echo "JWT_SECRET=$(openssl rand -hex 32)"
+            echo "SITE_ADDRESS=127.0.0.1"
+            # Environnement de test : on relève la limite anti brute force,
+            # sinon ZAP serait bloqué (429) après 5 essais et ne testerait plus /login.
+            echo "LOGIN_MAX_ATTEMPTS=100000"
           } > .env
 
-      - name: Démarrer l'application
+      - name: Démarrer l'application (derrière Caddy en HTTPS)
         run: |
           docker compose up -d --build
           for i in $(seq 1 30); do
-            curl -sf http://localhost:3000/health && break
+            curl -skf https://localhost/health && break
             sleep 2
           done
+          echo "--- Redirection HTTP -> HTTPS ---"
+          curl -sI http://localhost/health | head -3
+          echo "--- En-têtes de sécurité ---"
+          curl -skI https://localhost/health | grep -iE "strict-transport|content-security|x-frame"
 
-      - name: Attaquer l'application avec ZAP
+      - name: "ZAP 1/2 : scan web (pages et formulaires)"
         run: |
           mkdir -p zap && chmod 777 zap
-          cp .zap/rules.tsv zap/
+          cp .zap/rules.tsv .zap/openapi.yaml zap/
           docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
-            zap-full-scan.py -t "http://localhost:3000/search?q=test" -m 2 \
-            -c rules.tsv -I -r zap-report.html -J zap-report.json
+            zap-full-scan.py -t "https://localhost/search?q=test" -m 2 \
+            -c rules.tsv -I -r zap-web.html -J zap-web.json
 
-      - name: Sauvegarder le rapport
+      - name: "ZAP 2/2 : scan de l'API (OpenAPI, authentifié)"
+        if: always()
+        run: |
+          TOKEN=$(curl -sk -X POST https://localhost/login -H "Content-Type: application/json" \
+            -d '{"username":"oumaima","password":"oumaima2026"}' \
+            | python3 -c "import sys, json; print(json.load(sys.stdin)['token'])")
+          echo "Jeton obtenu pour le scan authentifié (${#TOKEN} caractères)"
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" \
+            -e ZAP_AUTH_HEADER_VALUE="Bearer $TOKEN" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-api-scan.py -t /zap/wrk/openapi.yaml -f openapi \
+            -c rules.tsv -I -r zap-api.html -J zap-api.json
+
+      - name: Sauvegarder les rapports
         if: always()
         uses: actions/upload-artifact@v6
         with:

@@ -1,0 +1,123 @@
+openapi: 3.0.3
+info:
+  title: SecureBank Lite API
+  version: 2.0.0
+  description: >-
+    Description de l'API utilisée par OWASP ZAP pour attaquer TOUTES les routes,
+    y compris celles appelées en JavaScript (fetch JSON) que l'exploration
+    classique ne découvre pas.
+servers:
+  - url: https://localhost
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+paths:
+  /health:
+    get:
+      summary: État de l'application
+      responses:
+        "200":
+          description: OK
+
+  /login:
+    post:
+      summary: Connexion (renvoie un JWT)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                  example: sami
+                password:
+                  type: string
+                  example: motdepasse
+      responses:
+        "200":
+          description: Connexion réussie
+        "401":
+          description: Identifiants invalides
+
+  /search:
+    get:
+      summary: Recherche d'une opération
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+            example: virement
+      responses:
+        "200":
+          description: Page de résultats
+
+  /accounts/{id}:
+    get:
+      summary: Consulter un compte
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            example: 2
+      responses:
+        "200":
+          description: Compte
+        "404":
+          description: Compte introuvable
+
+  /transactions/{accountId}:
+    get:
+      summary: Historique d'un compte
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: integer
+            example: 2
+      responses:
+        "200":
+          description: Liste des opérations
+
+  /transfer:
+    post:
+      summary: Virement entre deux comptes
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to, amount]
+              properties:
+                from:
+                  type: integer
+                  example: 2
+                to:
+                  type: integer
+                  example: 3
+                amount:
+                  type: number
+                  example: 1
+      responses:
+        "200":
+          description: Virement effectué
+        "400":
+          description: Requête invalide

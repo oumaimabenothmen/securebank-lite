@@ -1,0 +1,20 @@
+# Reverse proxy HTTPS de SecureBank Lite
+{
+	# Pas de domaine public en laboratoire : Caddy utilise sa propre autorité (CA interne)
+	# et ne tente pas de s'installer dans le magasin de certificats du conteneur.
+	skip_install_trust
+	# Connexion par adresse IP : le navigateur n'envoie pas de nom (SNI)
+	default_sni {$SITE_ADDRESS:127.0.0.1}
+}
+
+localhost, {$SITE_ADDRESS:127.0.0.1} {
+	tls internal
+
+	# Journal d'accès au format JSON (utile pour la supervision)
+	log {
+		output stdout
+		format json
+	}
+
+	reverse_proxy app:3000
+}
