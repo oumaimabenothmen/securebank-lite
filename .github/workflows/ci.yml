@@ -154,3 +154,38 @@ jobs:
         with:
           name: rapport-trivy
           path: trivy-image.sarif
+
+  # Job 6 : test dynamique de l'appli en marche (DAST)
+  zap:
+    name: DAST (OWASP ZAP)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v5
+
+      - name: Démarrer l'application
+        run: |
+          docker compose up -d --build
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3000/health && break
+            sleep 2
+          done
+
+      - name: Attaquer l'application avec ZAP
+        run: |
+          mkdir -p zap && chmod 777 zap
+          cp .zap/rules.tsv zap/
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-full-scan.py -t "http://localhost:3000/search?q=test" -m 2 \
+            -c rules.tsv -I -r zap-report.html -J zap-report.json
+
+      - name: Sauvegarder le rapport
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: rapport-zap
+          path: zap/
+
+      - name: Arrêter l'application
+        if: always()
+        run: docker compose down -v

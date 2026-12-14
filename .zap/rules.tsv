@@ -1,0 +1,5 @@
+40012	FAIL	(Cross Site Scripting Reflected)
+40014	FAIL	(Cross Site Scripting Persistent)
+40018	FAIL	(SQL Injection)
+40026	WARN	(Cross Site Scripting DOM Based)
+10038	WARN	(CSP Header Not Set)
