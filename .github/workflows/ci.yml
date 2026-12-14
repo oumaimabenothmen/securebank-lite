@@ -101,3 +101,56 @@ jobs:
         with:
           name: rapport-semgrep
           path: semgrep.sarif
+
+  # Job 5 : dépendances, Dockerfile et image (Trivy)
+  trivy:
+    name: SCA & Image (Trivy)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v5
+
+      - name: Construire l'image
+        run: docker build -t securebank-lite:${{ github.sha }} .
+
+      - name: "SCA : bibliothèques npm"
+        run: |
+          docker run --rm -v "$PWD:/src" -v trivy-cache:/root/.cache/ aquasec/trivy:latest \
+            fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 /src
+
+      - name: "Scan du Dockerfile"
+        if: always()
+        run: |
+          docker run --rm -v "$PWD:/src" -v trivy-cache:/root/.cache/ aquasec/trivy:latest \
+            config --severity HIGH,CRITICAL --exit-code 1 /src
+
+      - name: "Scan de l'image Docker"
+        if: always()
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/ \
+            aquasec/trivy:latest image --severity HIGH,CRITICAL --exit-code 1 \
+            securebank-lite:${{ github.sha }}
+
+      - name: Générer le rapport SARIF de l'image
+        if: always()
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/ \
+            -v "$PWD:/out" aquasec/trivy:latest image --severity HIGH,CRITICAL \
+            --format sarif --output /out/trivy-image.sarif securebank-lite:${{ github.sha }}
+
+      - name: Envoyer les résultats dans l'onglet Security
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
+
+      - name: Sauvegarder le rapport
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: rapport-trivy
+          path: trivy-image.sarif
