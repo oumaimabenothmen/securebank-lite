@@ -225,7 +225,8 @@ jobs:
       - name: Construire et publier l'image
         run: |
           IMAGE=ghcr.io/${{ github.repository }}
-          docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" .
+          docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" .
           docker push "$IMAGE:${{ github.sha }}"
           docker push "$IMAGE:latest"
           echo "✅ Image publiée : $IMAGE:${{ github.sha }}"
