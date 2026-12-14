@@ -15,16 +15,14 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const app = express();
 
+// L'appli est derrière le reverse proxy Caddy : on fait confiance à UN proxy pour
+// connaître la vraie adresse IP du client (indispensable pour l'anti brute force).
+app.set('trust proxy', 1);
+
 // ✅ CORRECTION 3 : en-têtes de sécurité (CSP, anti-clickjacking, CORP, pas de X-Powered-By...)
-// "upgrade-insecure-requests" est retiré tant que l'appli est servie en HTTP (laboratoire) :
-// sinon le navigateur force le HTTPS et ne charge plus le CSS ni le JavaScript.
-app.use(
-  helmet({
-    contentSecurityPolicy: {
-      directives: { upgradeInsecureRequests: null }
-    }
-  })
-);
+// L'appli est désormais servie en HTTPS par Caddy : on garde la configuration complète
+// de Helmet, y compris "upgrade-insecure-requests" et HSTS.
+app.use(helmet());
 app.use((req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   next();
@@ -42,7 +40,7 @@ app.get('/health', (req, res) => {
 // toutes les 15 minutes ; les connexions réussies ne sont pas comptées.
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 5,
+  limit: Number(process.env.LOGIN_MAX_ATTEMPTS || 5),
   skipSuccessfulRequests: true,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
