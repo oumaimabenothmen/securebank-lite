@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+  namespace: securebank
+spec:
+  replicas: 2                  # 2 copies : si l'une tombe, l'autre continue
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0        # mise à jour sans coupure
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: securebank
+  template:
+    metadata:
+      labels:
+        app: securebank
+    spec:
+      automountServiceAccountToken: false   # l'appli n'a pas besoin de parler à Kubernetes
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000          # utilisateur "node"
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          # Remplacée au déploiement par l'empreinte (digest) VÉRIFIÉE par Cosign
+          image: ghcr.io/oumaimabenothmen/securebank-lite:latest
+          imagePullPolicy: Always
+          envFrom:
+            - secretRef:
+                name: securebank-env
+          env:
+            - name: DB_HOST
+              value: db
+          ports:
+            - containerPort: 3000
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet: { path: /health, port: 3000 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 3000 }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+  namespace: securebank
+spec:
+  selector:
+    app: securebank
+  ports:
+    - port: 3000
+      targetPort: 3000
