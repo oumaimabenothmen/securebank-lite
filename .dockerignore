@@ -16,3 +16,4 @@ docs
 Dockerfile
 docker-compose.yml
 caddy
+k8s
