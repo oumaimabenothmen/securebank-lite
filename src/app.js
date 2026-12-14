@@ -1,6 +1,7 @@
 const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
+const { rateLimit } = require('express-rate-limit');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const pool = require('./db');
@@ -37,9 +38,20 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok', app: 'SecureBank Lite' });
 });
 
+// ✅ AMÉLIORATION : anti brute force. 5 échecs de connexion maximum par IP
+// toutes les 15 minutes ; les connexions réussies ne sont pas comptées.
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  skipSuccessfulRequests: true,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Trop de tentatives. Réessayez dans 15 minutes.' }
+});
+
 // --- Connexion ---
 // ✅ CORRECTION 4 : requête paramétrée ($1) + mot de passe vérifié avec bcrypt.
-app.post('/login', async (req, res, next) => {
+app.post('/login', loginLimiter, async (req, res, next) => {
   try {
     const { username, password } = req.body || {};
     if (typeof username !== 'string' || typeof password !== 'string') {
