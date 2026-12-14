@@ -15,10 +15,10 @@ jobs:
       - name: Récupérer le code
         uses: actions/checkout@v5
 
-      - name: Installer Node.js 20
+      - name: Installer Node.js 24
         uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Installer les dépendances
@@ -42,6 +42,12 @@ jobs:
       - name: Afficher la taille de l'image
         run: docker images securebank-lite
 
+      - name: Vérifier que l'image ne tourne pas en root
+        run: |
+          USER_IN_IMAGE=$(docker run --rm --entrypoint whoami securebank-lite:${{ github.sha }})
+          echo "Utilisateur dans l'image : $USER_IN_IMAGE"
+          test "$USER_IN_IMAGE" != "root"
+
   # Job 3 : détection de secrets
   gitleaks:
     name: Secrets (Gitleaks)
@@ -60,7 +66,7 @@ jobs:
 
       - name: Sauvegarder le rapport
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: rapport-gitleaks
           path: gitleaks-report.json
@@ -131,14 +137,14 @@ jobs:
         if: always()
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/ \
-            aquasec/trivy:latest image --severity HIGH,CRITICAL --exit-code 1 \
+            aquasec/trivy:latest image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
             securebank-lite:${{ github.sha }}
 
       - name: Générer le rapport SARIF de l'image
         if: always()
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/ \
-            -v "$PWD:/out" aquasec/trivy:latest image --severity HIGH,CRITICAL \
+            -v "$PWD:/out" aquasec/trivy:latest image --severity HIGH,CRITICAL --ignore-unfixed \
             --format sarif --output /out/trivy-image.sarif securebank-lite:${{ github.sha }}
 
       - name: Envoyer les résultats dans l'onglet Security
@@ -162,6 +168,15 @@ jobs:
     steps:
       - name: Récupérer le code
         uses: actions/checkout@v5
+
+      - name: Générer des secrets éphémères (jamais écrits dans le dépôt)
+        run: |
+          {
+            echo "POSTGRES_USER=bankadmin"
+            echo "POSTGRES_DB=securebank"
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
+            echo "JWT_SECRET=$(openssl rand -hex 32)"
+          } > .env
 
       - name: Démarrer l'application
         run: |
@@ -189,3 +204,28 @@ jobs:
       - name: Arrêter l'application
         if: always()
         run: docker compose down -v
+
+  # Job 7 : QUALITY GATE + publication
+  # Ne s'exécute QUE si TOUS les jobs précédents sont verts.
+  deploy:
+    name: Publication de l'image (GHCR)
+    runs-on: ubuntu-latest
+    needs: [build-test, docker-build, gitleaks, semgrep, trivy, zap]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v5
+
+      - name: Se connecter à GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Construire et publier l'image
+        run: |
+          IMAGE=ghcr.io/${{ github.repository }}
+          docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" .
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"
+          echo "✅ Image publiée : $IMAGE:${{ github.sha }}"

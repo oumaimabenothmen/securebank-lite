@@ -13,10 +13,11 @@ secretGroup = 1
 keywords = ["password", "passwd", "pwd"]
 
 # Variable d'environnement : POSTGRES_PASSWORD: xxxx
+# (une valeur qui commence par $ est une référence à une variable, pas un secret)
 [[rules]]
 id = "hardcoded-env-password"
 description = "Mot de passe en dur dans une variable d'environnement"
-regex = '''[A-Z_]*PASSWORD[A-Z_]*\s*[:=]\s*([^\s'"]{8,})'''
+regex = '''[A-Z_]*PASSWORD[A-Z_]*\s*[:=]\s*([^\s'"$][^\s'"]{7,})'''
 secretGroup = 1
 keywords = ["PASSWORD"]
 

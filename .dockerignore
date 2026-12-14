@@ -1,0 +1,17 @@
+node_modules
+npm-debug.log
+.git
+.github
+.gitignore
+.gitleaks.toml
+.gitleaksignore
+.semgrep
+.zap
+zap
+tests
+coverage
+docs
+.env
+*.md
+Dockerfile
+docker-compose.yml

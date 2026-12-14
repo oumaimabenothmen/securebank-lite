@@ -1,0 +1,7 @@
+# Secrets de la v1 présents dans l'HISTORIQUE Git (commit a75eb71).
+# Ils ont été retirés du code en v2 et ne sont plus utilisés nulle part (rotation :
+# la v2 génère des secrets aléatoires dans .env). On les marque donc comme traités.
+# Toute NOUVELLE fuite fera toujours échouer le pipeline.
+a75eb71ba40bd5bd86548cf1970863578330651b:src/db.js:hardcoded-password:9
+a75eb71ba40bd5bd86548cf1970863578330651b:src/app.js:hardcoded-jwt-secret:14
+a75eb71ba40bd5bd86548cf1970863578330651b:docker-compose.yml:hardcoded-env-password:8

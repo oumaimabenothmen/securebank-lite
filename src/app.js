@@ -1,42 +1,68 @@
 const path = require('path');
 const express = require('express');
+const helmet = require('helmet');
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const pool = require('./db');
 
+// ✅ CORRECTION 2 : la clé JWT vient de l'environnement. Sans clé, l'appli refuse de démarrer.
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  throw new Error('JWT_SECRET manquant ou trop court (32 caractères minimum)');
+}
+
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const app = express();
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
 
-// Interface web (page de connexion, tableau de bord, CSS, JS)
-app.use(express.static(path.join(__dirname, '..', 'public')));
+// ✅ CORRECTION 3 : en-têtes de sécurité (CSP, anti-clickjacking, CORP, pas de X-Powered-By...)
+// "upgrade-insecure-requests" est retiré tant que l'appli est servie en HTTP (laboratoire) :
+// sinon le navigateur force le HTTPS et ne charge plus le CSS ni le JavaScript.
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: { upgradeInsecureRequests: null }
+    }
+  })
+);
+app.use((req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
 
-// ⚠️ FAILLE 2 (secret en dur) : clé de signature JWT dans le code.
-const JWT_SECRET = 'ma-cle-jwt-tres-secrete-123';
+app.use(express.json({ limit: '10kb' }));
+app.use(express.static(PUBLIC_DIR));
 
-// --- Santé (utilisée par les tests et le pipeline) ---
+// --- Santé (utilisée par les tests, le pipeline et le HEALTHCHECK Docker) ---
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', app: 'SecureBank Lite' });
 });
 
 // --- Connexion ---
-// ⚠️ FAILLE 3 (injection SQL) : la requête est construite par concaténation.
-// Exemple d'attaque : username = admin' --
-app.post('/login', async (req, res) => {
-  const { username, password } = req.body;
-  const query =
-    "SELECT * FROM users WHERE username = '" + username +
-    "' AND password = '" + password + "'";
+// ✅ CORRECTION 4 : requête paramétrée ($1) + mot de passe vérifié avec bcrypt.
+app.post('/login', async (req, res, next) => {
   try {
-    const result = await pool.query(query);
-    if (result.rows.length === 0) {
+    const { username, password } = req.body || {};
+    if (typeof username !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({ error: 'Requête invalide' });
+    }
+
+    const result = await pool.query(
+      'SELECT id, username, password_hash FROM users WHERE username = $1',
+      [username]
+    );
+    const user = result.rows[0];
+    const ok = user && (await bcrypt.compare(password, user.password_hash));
+    if (!ok) {
       return res.status(401).json({ error: 'Identifiants invalides' });
     }
-    const user = result.rows[0];
-    const token = jwt.sign({ id: user.id, username: user.username }, JWT_SECRET);
+
+    const token = jwt.sign({ id: user.id, username: user.username }, JWT_SECRET, {
+      algorithm: 'HS256',
+      expiresIn: '1h'
+    });
     res.json({ token, user: { id: user.id, username: user.username } });
   } catch (err) {
-    // ⚠️ FAILLE 4 (fuite d'information) : l'erreur SQL complète est renvoyée.
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
@@ -45,73 +71,118 @@ function auth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.replace('Bearer ', '');
   try {
-    req.user = jwt.verify(token, JWT_SECRET);
+    req.user = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
     next();
   } catch (e) {
     res.status(401).json({ error: 'Token invalide' });
   }
 }
 
+function toId(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 // --- Consulter un compte ---
-// ⚠️ FAILLE 5 (IDOR) : aucun contrôle que le compte appartient à l'utilisateur connecté.
-app.get('/accounts/:id', auth, async (req, res) => {
-  const result = await pool.query('SELECT * FROM accounts WHERE id = $1', [req.params.id]);
-  res.json(result.rows[0] || {});
+// ✅ CORRECTION 5 (IDOR) : le compte doit appartenir à l'utilisateur connecté.
+app.get('/accounts/:id', auth, async (req, res, next) => {
+  try {
+    const id = toId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant invalide' });
+    const result = await pool.query(
+      'SELECT id, iban, balance FROM accounts WHERE id = $1 AND user_id = $2',
+      [id, req.user.id]
+    );
+    if (!result.rows[0]) return res.status(404).json({ error: 'Compte introuvable' });
+    res.json(result.rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- Historique des opérations ---
+// ✅ Même contrôle de propriété que ci-dessus.
+app.get('/transactions/:accountId', auth, async (req, res, next) => {
+  try {
+    const id = toId(req.params.accountId);
+    if (!id) return res.status(400).json({ error: 'Identifiant invalide' });
+    const owner = await pool.query('SELECT 1 FROM accounts WHERE id = $1 AND user_id = $2', [
+      id,
+      req.user.id
+    ]);
+    if (!owner.rows[0]) return res.status(404).json({ error: 'Compte introuvable' });
+    const result = await pool.query(
+      'SELECT from_account, to_account, amount, created_at FROM transactions WHERE from_account = $1 OR to_account = $1 ORDER BY created_at DESC LIMIT 10',
+      [id]
+    );
+    res.json(result.rows);
+  } catch (err) {
+    next(err);
+  }
 });
 
 // --- Virement ---
-// ⚠️ FAILLE 6 (logique métier) : montant négatif accepté, pas de vérification du solde.
-app.post('/transfer', auth, async (req, res) => {
-  const { from, to, amount } = req.body;
-  await pool.query('UPDATE accounts SET balance = balance - $1 WHERE id = $2', [amount, from]);
-  await pool.query('UPDATE accounts SET balance = balance + $1 WHERE id = $2', [amount, to]);
-  await pool.query(
-    'INSERT INTO transactions (from_account, to_account, amount) VALUES ($1, $2, $3)',
-    [from, to, amount]
-  );
-  res.json({ message: 'Virement effectué' });
-});
+// ✅ CORRECTION 6 : montant validé (> 0, max 2 décimales, plafond), compte source vérifié,
+// solde vérifié, et tout est fait dans une transaction SQL (tout ou rien).
+app.post('/transfer', auth, async (req, res, next) => {
+  const body = req.body || {};
+  const value = Number(body.amount);
+  const from = toId(body.from);
+  const to = toId(body.to);
 
-// --- Historique des opérations d'un compte ---
-// ⚠️ Même problème d'IDOR : n'importe quel compte peut être consulté.
-app.get('/transactions/:accountId', auth, async (req, res) => {
-  const result = await pool.query(
-    'SELECT * FROM transactions WHERE from_account = $1 OR to_account = $1 ORDER BY created_at DESC LIMIT 10',
-    [req.params.accountId]
-  );
-  res.json(result.rows);
+  if (!Number.isFinite(value) || value <= 0 || value > 10000 || Math.round(value * 100) !== value * 100) {
+    return res.status(400).json({ error: 'Montant invalide (entre 0,01 et 10 000 TND)' });
+  }
+  if (!from || !to || from === to) {
+    return res.status(400).json({ error: 'Comptes invalides' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const debit = await client.query(
+      'UPDATE accounts SET balance = balance - $1 WHERE id = $2 AND user_id = $3 AND balance >= $1 RETURNING id',
+      [value, from, req.user.id]
+    );
+    if (!debit.rows[0]) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Solde insuffisant ou compte non autorisé' });
+    }
+    const credit = await client.query('UPDATE accounts SET balance = balance + $1 WHERE id = $2 RETURNING id', [
+      value,
+      to
+    ]);
+    if (!credit.rows[0]) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Compte bénéficiaire introuvable' });
+    }
+    await client.query('INSERT INTO transactions (from_account, to_account, amount) VALUES ($1, $2, $3)', [
+      from,
+      to,
+      value
+    ]);
+    await client.query('COMMIT');
+    res.json({ message: 'Virement effectué' });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    next(err);
+  } finally {
+    client.release();
+  }
 });
 
 // --- Recherche ---
-// ⚠️ FAILLE 7 (XSS réfléchi) : la saisie de l'utilisateur est renvoyée sans échappement.
-// Exemple d'attaque : /search?q=<script>alert(1)</script>
+// ✅ CORRECTION 7 (XSS) : le serveur ne renvoie plus jamais la saisie dans le HTML.
+// La page est statique ; le texte recherché est affiché par textContent (jamais interprété).
 app.get('/search', (req, res) => {
-  const q = req.query.q || '';
-  res.send(`<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SecureBank Lite — Recherche</title>
-  <link rel="stylesheet" href="/css/style.css">
-</head>
-<body>
-  <header class="topbar">
-    <div class="logo"><div class="logo-mark">SB</div><div>SecureBank Lite</div></div>
-    <a class="btn btn-ghost" href="/dashboard.html">← Mon espace</a>
-  </header>
-  <main class="container">
-    <div class="result-box">
-      <h2>Résultats pour : ` + q + `</h2>
-      <p class="page-sub">Aucune opération ne correspond à votre recherche.</p>
-      <form class="search-bar" method="GET" action="/search">
-        <input class="input" name="q" placeholder="Nouvelle recherche…">
-        <button class="btn btn-primary" type="submit">Rechercher</button>
-      </form>
-    </div>
-  </main>
-</body>
-</html>`);
+  res.sendFile(path.join(PUBLIC_DIR, 'search.html'));
+});
+
+// ✅ CORRECTION 8 : erreurs génériques côté client, détail uniquement dans les journaux serveur.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ error: 'Erreur interne' });
 });
 
 module.exports = app;

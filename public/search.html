@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SecureBank Lite — Recherche</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo"><div class="logo-mark">SB</div><div>SecureBank Lite</div></div>
+    <a class="btn btn-ghost" href="/dashboard.html">← Mon espace</a>
+  </header>
+  <main class="container">
+    <div class="result-box">
+      <h2>Résultats pour : <span id="query"></span></h2>
+      <p class="page-sub">Aucune opération ne correspond à votre recherche.</p>
+      <form class="search-bar" method="GET" action="/search">
+        <input class="input" name="q" placeholder="Nouvelle recherche…" maxlength="100">
+        <button class="btn btn-primary" type="submit">Rechercher</button>
+      </form>
+    </div>
+  </main>
+  <script src="/js/search.js"></script>
+</body>
+</html>
