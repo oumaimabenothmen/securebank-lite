@@ -205,7 +205,7 @@ jobs:
         if: always()
         run: docker compose down -v
 
-  # Job 7 : QUALITY GATE + publication
+  # Job 7 : QUALITY GATE + publication signée
   # Ne s'exécute QUE si TOUS les jobs précédents sont verts.
   deploy:
     name: Publication de l'image (GHCR)
@@ -215,6 +215,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write   # nécessaire pour la signature Cosign "keyless"
     steps:
       - name: Récupérer le code
         uses: actions/checkout@v5
@@ -229,4 +230,35 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" .
           docker push "$IMAGE:${{ github.sha }}"
           docker push "$IMAGE:latest"
-          echo "✅ Image publiée : $IMAGE:${{ github.sha }}"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:${{ github.sha }}")
+          echo "IMAGE_REF=$DIGEST" >> "$GITHUB_ENV"
+          echo "✅ Image publiée : $DIGEST"
+
+      - name: Générer le SBOM (liste de tous les composants)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" \
+            aquasec/trivy:latest image --format cyclonedx --output /out/sbom.cdx.json \
+            "ghcr.io/${{ github.repository }}:${{ github.sha }}"
+          echo "Nombre de composants : $(python3 -c "import json;print(len(json.load(open('sbom.cdx.json'))['components']))")"
+
+      - name: Installer Cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Signer l'image (keyless, identité GitHub Actions)
+        run: cosign sign --yes "$IMAGE_REF"
+
+      - name: Attacher le SBOM à l'image (attestation signée)
+        run: cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$IMAGE_REF"
+
+      - name: Vérifier la signature
+        run: |
+          cosign verify "$IMAGE_REF" \
+            --certificate-identity-regexp "^https://github.com/${{ github.repository }}/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            | python3 -m json.tool | head -30
+
+      - name: Sauvegarder le SBOM
+        uses: actions/upload-artifact@v6
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
