@@ -1,0 +1,89 @@
+rules:
+  # Règle 1 : injection SQL (requête construite par concaténation)
+  - id: securebank-sql-injection
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      Injection SQL : la requête SQL est construite par concaténation avec une
+      entrée utilisateur. Utiliser une requête paramétrée : pool.query(sql, [valeurs]).
+    metadata:
+      cwe: "CWE-89: SQL Injection"
+      owasp: "A03:2021 - Injection"
+    mode: taint
+    pattern-sources:
+      - pattern: req.body
+      - pattern: req.query
+      - pattern: req.params
+    pattern-sinks:
+      - patterns:
+          - pattern-inside: $POOL.query($SQL, ...)
+          - pattern: $SQL
+
+  # Règle 2 : XSS réfléchi (entrée utilisateur renvoyée telle quelle)
+  - id: securebank-reflected-xss
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      XSS réfléchi : une entrée utilisateur est renvoyée dans la page HTML sans
+      échappement. Échapper la valeur avant de l'afficher.
+    metadata:
+      cwe: "CWE-79: Cross-site Scripting"
+      owasp: "A03:2021 - Injection"
+    mode: taint
+    pattern-sources:
+      - pattern: req.query
+      - pattern: req.body
+      - pattern: req.params
+    pattern-sinks:
+      - pattern: $RES.send(...)
+      - pattern: $RES.write(...)
+
+  # Règle 3 : clé JWT écrite en dur
+  - id: securebank-hardcoded-jwt-secret
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      Clé de signature JWT écrite en dur. La lire depuis une variable
+      d'environnement : process.env.JWT_SECRET.
+    metadata:
+      cwe: "CWE-798: Hard-coded Credentials"
+      owasp: "A07:2021 - Identification and Authentication Failures"
+    patterns:
+      - pattern-either:
+          - pattern: jwt.sign($P, "...", ...)
+          - pattern: jwt.verify($T, "...", ...)
+
+  # Règle 4 : fuite du message d'erreur interne
+  - id: securebank-error-leak
+    languages: [javascript]
+    severity: WARNING
+    message: >-
+      Fuite d'information : le message d'erreur interne (SQL, pile...) est
+      renvoyé au client. Renvoyer un message générique et journaliser l'erreur.
+    metadata:
+      cwe: "CWE-209: Information Exposure Through an Error Message"
+      owasp: "A05:2021 - Security Misconfiguration"
+    pattern-either:
+      - pattern: |
+          $RES.status(...).json({..., error: $ERR.message, ...})
+      - pattern: |
+          $RES.json({..., error: $ERR.message, ...})
+
+  # Règle 5 : montant de virement non validé
+  - id: securebank-unvalidated-amount
+    languages: [javascript]
+    severity: WARNING
+    message: >-
+      Logique métier : le montant du virement vient de la requête et n'est jamais
+      vérifié (montant négatif, solde insuffisant). Valider amount > 0 et le solde.
+    metadata:
+      cwe: "CWE-20: Improper Input Validation"
+      owasp: "A04:2021 - Insecure Design"
+    patterns:
+      - pattern-inside: |
+          const { ..., amount, ... } = req.body;
+          ...
+      - pattern-not-inside: |
+          if (<... amount ...>) { ... }
+          ...
+      - pattern: $POOL.query($SQL, [..., amount, ...])

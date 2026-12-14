@@ -64,3 +64,40 @@ jobs:
         with:
           name: rapport-gitleaks
           path: gitleaks-report.json
+
+  # Job 4 : analyse statique du code (SAST)
+  semgrep:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v5
+
+      - name: Installer Semgrep
+        run: pipx install semgrep
+
+      - name: Analyser le code
+        run: |
+          semgrep scan \
+            --config .semgrep/securebank-rules.yml \
+            --config p/javascript \
+            --metrics=off --error \
+            --sarif-output=semgrep.sarif \
+            src/ public/
+
+      - name: Envoyer les résultats dans l'onglet Security
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+      - name: Sauvegarder le rapport
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: rapport-semgrep
+          path: semgrep.sarif
