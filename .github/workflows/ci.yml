@@ -176,6 +176,7 @@ jobs:
             echo "POSTGRES_DB=securebank"
             echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
             echo "JWT_SECRET=$(openssl rand -hex 32)"
+            echo "REDIS_PASSWORD=$(openssl rand -hex 16)"
             echo "SITE_ADDRESS=127.0.0.1"
             # Environnement de test : on relève la limite anti brute force,
             # sinon ZAP serait bloqué (429) après 5 essais et ne testerait plus /login.

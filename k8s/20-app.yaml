@@ -36,6 +36,8 @@ spec:
           env:
             - name: DB_HOST
               value: db
+            - name: REDIS_URL
+              value: redis://redis:6379
           ports:
             - containerPort: 3000
           securityContext:

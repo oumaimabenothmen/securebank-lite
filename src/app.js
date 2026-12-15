@@ -2,6 +2,8 @@ const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
 const { rateLimit } = require('express-rate-limit');
+const { RedisStore } = require('rate-limit-redis');
+const { createClient } = require('redis');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const pool = require('./db');
@@ -62,7 +64,30 @@ app.get('/health', (req, res) => {
 
 // ✅ AMÉLIORATION : anti brute force. 5 échecs de connexion maximum par IP
 // toutes les 15 minutes ; les connexions réussies ne sont pas comptées.
+//
+// ✅ CORRECTION (découverte grâce à Grafana) : avec plusieurs copies de l'appli
+// (réplicas Kubernetes), chaque copie comptait les échecs dans SA mémoire et
+// l'attaquant n'était jamais bloqué. Le compteur est désormais PARTAGÉ dans Redis.
+// Sans REDIS_URL (tests, développement), on garde le compteur en mémoire.
+let loginStore;
+if (process.env.REDIS_URL) {
+  const redis = createClient({
+    url: process.env.REDIS_URL,
+    password: process.env.REDIS_PASSWORD,
+    disableOfflineQueue: true // Redis indisponible : erreur immédiate, pas d'attente
+  });
+  redis.on('error', (err) => console.error(JSON.stringify({ type: 'error', source: 'redis', message: err.message })));
+  redis.connect().catch(() => {}); // la reconnexion est automatique
+  loginStore = new RedisStore({
+    prefix: 'rl:login:',
+    sendCommand: (...args) => redis.sendCommand(args)
+  });
+}
+
 const loginLimiter = rateLimit({
+  store: loginStore,
+  // Si Redis est indisponible, la connexion est refusée (on échoue "fermé")
+  passOnStoreError: false,
   windowMs: 15 * 60 * 1000,
   limit: Number(process.env.LOGIN_MAX_ATTEMPTS || 5),
   skipSuccessfulRequests: true,

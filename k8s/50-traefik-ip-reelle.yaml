@@ -1,0 +1,13 @@
+# Conserver la VRAIE adresse IP du visiteur jusqu'à l'appli.
+# Sans cela, l'équilibreur de k3s remplace l'IP du client par une IP interne (10.42.0.1) :
+# tous les visiteurs semblent identiques, et l'anti brute force bloquerait tout le monde.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        externalTrafficPolicy: Local

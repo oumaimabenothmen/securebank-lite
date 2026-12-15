@@ -11,17 +11,34 @@ services:
       timeout: 3s
       retries: 10
 
+  # Compteur partagé de l'anti brute force
+  redis:
+    image: redis:7-alpine
+    user: "999:1000"          # utilisateur "redis", pas root
+    env_file: .env
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --save '' --appendonly no"]
+    read_only: true
+    tmpfs:
+      - /data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
   app:
     build: .
     env_file: .env
     environment:
       DB_HOST: db
+      REDIS_URL: redis://redis:6379
     # Plus de port publié : l'appli n'est joignable QUE via Caddy (HTTPS)
     expose:
       - "3000"
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_started
     # Durcissement du conteneur
     read_only: true
     tmpfs:
