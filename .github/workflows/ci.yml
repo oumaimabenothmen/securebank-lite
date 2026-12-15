@@ -176,7 +176,11 @@ jobs:
             echo "POSTGRES_DB=securebank"
             echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
             echo "JWT_SECRET=$(openssl rand -hex 32)"
+            echo "REDIS_PASSWORD=$(openssl rand -hex 16)"
             echo "SITE_ADDRESS=127.0.0.1"
+            # Ports libres sur la machine GitHub (80/443 peuvent y être occupés)
+            echo "HTTP_PORT=8080"
+            echo "HTTPS_PORT=8443"
             # Environnement de test : on relève la limite anti brute force,
             # sinon ZAP serait bloqué (429) après 5 essais et ne testerait plus /login.
             echo "LOGIN_MAX_ATTEMPTS=100000"
@@ -186,26 +190,27 @@ jobs:
         run: |
           docker compose up -d --build
           for i in $(seq 1 30); do
-            curl -skf https://localhost/health && break
+            curl -skf https://localhost:8443/health && break
             sleep 2
           done
           echo "--- Redirection HTTP -> HTTPS ---"
-          curl -sI http://localhost/health | head -3
+          curl -sI http://localhost:8080/health | head -3
           echo "--- En-têtes de sécurité ---"
-          curl -skI https://localhost/health | grep -iE "strict-transport|content-security|x-frame"
+          curl -skI https://localhost:8443/health | grep -iE "strict-transport|content-security|x-frame"
 
       - name: "ZAP 1/2 : scan web (pages et formulaires)"
         run: |
           mkdir -p zap && chmod 777 zap
           cp .zap/rules.tsv .zap/openapi.yaml zap/
+          sed -i "s#https://localhost#https://localhost:8443#" zap/openapi.yaml
           docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
-            zap-full-scan.py -t "https://localhost/search?q=test" -m 2 \
+            zap-full-scan.py -t "https://localhost:8443/search?q=test" -m 2 \
             -c rules.tsv -I -r zap-web.html -J zap-web.json
 
       - name: "ZAP 2/2 : scan de l'API (OpenAPI, authentifié)"
         if: always()
         run: |
-          TOKEN=$(curl -sk -X POST https://localhost/login -H "Content-Type: application/json" \
+          TOKEN=$(curl -sk -X POST https://localhost:8443/login -H "Content-Type: application/json" \
             -d '{"username":"oumaima","password":"oumaima2026"}' \
             | python3 -c "import sys, json; print(json.load(sys.stdin)['token'])")
           echo "Jeton obtenu pour le scan authentifié (${#TOKEN} caractères)"
