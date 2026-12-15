@@ -28,6 +28,30 @@ app.use((req, res, next) => {
   next();
 });
 
+// ✅ SUPERVISION : un journal JSON par requête (lu par Grafana Alloy, stocké dans Loki).
+// JSON.stringify échappe les caractères spéciaux : pas d'injection dans les journaux.
+function logEvent(event) {
+  if (process.env.NODE_ENV === 'test') return;
+  console.log(JSON.stringify({ ts: new Date().toISOString(), ...event }));
+}
+
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    if (req.path === '/health') return; // sondes Kubernetes : trop de bruit
+    logEvent({
+      type: 'access',
+      method: req.method,
+      path: req.path,
+      status: res.statusCode,
+      ip: req.ip,
+      ua: req.get('user-agent') || '',
+      ms: Date.now() - start
+    });
+  });
+  next();
+});
+
 app.use(express.json({ limit: '10kb' }));
 app.use(express.static(PUBLIC_DIR));
 
@@ -44,7 +68,10 @@ const loginLimiter = rateLimit({
   skipSuccessfulRequests: true,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  message: { error: 'Trop de tentatives. Réessayez dans 15 minutes.' }
+  handler: (req, res, next, options) => {
+    logEvent({ type: 'security', event: 'login_rate_limited', ip: req.ip });
+    res.status(options.statusCode).json({ error: 'Trop de tentatives. Réessayez dans 15 minutes.' });
+  }
 });
 
 // --- Connexion ---
@@ -63,8 +90,11 @@ app.post('/login', loginLimiter, async (req, res, next) => {
     const user = result.rows[0];
     const ok = user && (await bcrypt.compare(password, user.password_hash));
     if (!ok) {
+      // On journalise l'identifiant tenté (jamais le mot de passe)
+      logEvent({ type: 'security', event: 'login_failed', username: username.slice(0, 50), ip: req.ip });
       return res.status(401).json({ error: 'Identifiants invalides' });
     }
+    logEvent({ type: 'security', event: 'login_success', username: user.username, ip: req.ip });
 
     const token = jwt.sign({ id: user.id, username: user.username }, JWT_SECRET, {
       algorithm: 'HS256',
@@ -103,7 +133,10 @@ app.get('/accounts/:id', auth, async (req, res, next) => {
       'SELECT id, iban, balance FROM accounts WHERE id = $1 AND user_id = $2',
       [id, req.user.id]
     );
-    if (!result.rows[0]) return res.status(404).json({ error: 'Compte introuvable' });
+    if (!result.rows[0]) {
+      logEvent({ type: 'security', event: 'account_access_denied', user: req.user.id, account: id, ip: req.ip });
+      return res.status(404).json({ error: 'Compte introuvable' });
+    }
     res.json(result.rows[0]);
   } catch (err) {
     next(err);

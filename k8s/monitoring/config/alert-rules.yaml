@@ -1,0 +1,148 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: securite-securebank
+    folder: SecureBank
+    interval: 30s
+    rules:
+      # Alerte 1 : force brute (5 échecs de connexion ou plus en 1 minute)
+      # Seuil "> 4" et non "> 5" : l'anti brute force bloque une IP dès 5 échecs,
+      # une alerte à "> 5" ne se déclencherait donc jamais pour un attaquant seul.
+      - uid: securebank-brute-force
+        title: "Brute force sur /login"
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: "5 échecs de connexion ou plus en 1 minute : attaque par force brute probable."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: range
+              expr: 'sum(count_over_time({namespace="securebank"} |= "login_failed" | json | event="login_failed" [1m]))'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [4] }
+
+      # Alerte 2 : blocage par l'anti brute force (429)
+      - uid: securebank-rate-limited
+        title: "Anti brute force déclenché (429)"
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: "Une adresse IP a été bloquée par l'anti brute force."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: range
+              expr: 'sum(count_over_time({namespace="securebank"} |= "login_rate_limited" [1m]))'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      # Alerte 3 : scan de vulnérabilités (beaucoup de pages inexistantes)
+      - uid: securebank-scan
+        title: "Scan de vulnérabilités détecté (404 en rafale)"
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: "Plus de 20 pages inexistantes demandées en 1 minute : outil de scan probable (ZAP, Nikto...)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: range
+              expr: 'sum(count_over_time({namespace="securebank"} |= "\"type\":\"access\"" | json | status="404" [1m]))'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [20] }
+
+      # Alerte 4 : tentatives d'accès au compte d'un autre client (IDOR)
+      - uid: securebank-idor
+        title: "Tentative d'accès au compte d'un autre client"
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: "Un utilisateur connecté a tenté de lire un compte qui ne lui appartient pas."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: range
+              expr: 'sum(count_over_time({namespace="securebank"} |= "account_access_denied" [1m]))'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [0] }
